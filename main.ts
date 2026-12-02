@@ -52,7 +52,9 @@ await runBars({
     slow = ema(close, SLOW, slow);
     seen++;
 
-    if (state.warmingUp) return [];
+    if (state.warmingUp || fast === null || slow === null) return [];
+    const f = fast;
+    const s = slow;
 
     const held = state.positions.get(SYMBOL);
     const holding = held !== undefined && held.qty > 0n;
@@ -70,7 +72,7 @@ await runBars({
 
     if (holding) {
       if (close > peak) peak = close;
-      const trendGone = fast! < slow!;
+      const trendGone = f < s;
       const stopped = close < peak * (1 - TRAIL);
       const forcedDone = forced && seen >= FORCE_EXIT_BAR;
       if ((trendGone && !forced) || stopped || forcedDone) return sellAll();
@@ -81,7 +83,7 @@ await runBars({
     if (!forceNow) {
       if (seen < SLOW) return [];
       if (seen - lastExitBar <= COOLDOWN_BARS) return [];
-      if (fast! <= slow! * (1 + ENTRY_BAND)) return [];
+      if (f <= s * (1 + ENTRY_BAND)) return [];
     }
 
     let notional = (state.cash * CASH_FRACTION_BPS) / 10_000n;
