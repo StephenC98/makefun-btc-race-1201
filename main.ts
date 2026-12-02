@@ -1,16 +1,18 @@
-// Small, slow EMA trend follower for cbBTC/USDC, long only.
+// All-in EMA trend follower for cbBTC/USDC, long only.
 //
-// Goal: a small positive net PnL with very low risk, not a big win.
+// Goal: a high-variance shot at the top of the race. The bot is fully in BTC while a trend is
+// up and fully in cash otherwise.
 //
 // Each batch carries one closed 1-minute bar. The bot keeps an EMA of 60 closes (fast) and 180
-// closes (slow). When it is flat and the fast EMA sits more than 0.1% above the slow one, it buys
-// with at most 10% of its cash. It sells the whole position when the fast EMA falls back under
-// the slow one or the close drops 1% under the highest close since entry (a trailing stop).
-// After a sell it waits 240 bars before it may buy again, so it trades rarely and saves fees.
+// closes (slow). When it is flat and the fast EMA sits more than 0.2% above the slow one, it buys
+// with 99% of its cash. It sells the whole position when the fast EMA falls back under the slow
+// one or the close drops 1% under the highest close since entry (a trailing stop). After a sell
+// it waits 30 bars before it may buy again. These settings made money on both the published dev
+// window and the previous race's dev window in a rough backtest.
 //
 // Risk guards:
-// - Hard stop: if equity ever falls 5% under its peak, the bot sells everything and never
-//   trades again.
+// - Hard stop: if equity ever falls 15% under its peak, the bot sells everything and never
+//   trades again, keeping it well inside the race's 25% drawdown bar.
 // - At least one trade: if it has not traded by bar 1200, it opens one small position anyway,
 //   which the normal exits (or bar 1400) close.
 //
@@ -20,11 +22,11 @@ import { runBars, type BuyInput, type SellInput } from './vendor/makefun-bars.ts
 
 const FAST = 60;
 const SLOW = 180;
-const ENTRY_BAND = 0.001; // fast must clear slow by 0.1%
+const ENTRY_BAND = 0.002; // fast must clear slow by 0.2%
 const TRAIL = 0.01; // 1% trailing stop from the peak close since entry
-const COOLDOWN_BARS = 240;
-const CASH_FRACTION_BPS = 1_000n; // never spend more than 10% of cash on a position
-const HARD_STOP_BPS = 500n; // stop for good at a 5% drawdown from peak equity
+const COOLDOWN_BARS = 30;
+const CASH_FRACTION_BPS = 9_900n; // spend 99% of cash on a position
+const HARD_STOP_BPS = 1_500n; // stop for good at a 15% drawdown from peak equity
 const FORCE_ENTRY_BAR = 1_200; // open one small position if nothing traded by then
 const FORCE_EXIT_BAR = 1_400; // and close a forced position by then
 const MAX_SLIPPAGE_BPS = 100;
@@ -87,9 +89,9 @@ await runBars({
     }
 
     let notional = (state.cash * CASH_FRACTION_BPS) / 10_000n;
-    // Keep price impact tiny: never spend more than 1/1000 of the pool's depth at the latest close.
+    // Cap price impact: never spend more than 1/200 of the pool's depth at the latest close.
     const depth = bar.c_depth.length > 0 ? BigInt(bar.c_depth[0]) : 0n;
-    if (depth > 0n && notional > depth / 1_000n) notional = depth / 1_000n;
+    if (depth > 0n && notional > depth / 200n) notional = depth / 200n;
     if (notional < BigInt(state.hello.fees.min_notional_quote_units)) return [];
     peak = close;
     forced = forceNow;
